@@ -12,6 +12,7 @@ int active_count = 0;
 int waiting_whites = 0;
 int waiting_blacks = 0;
 int turn = 0;
+int batch = 0;
 
 int random_ms(int min_ms, int max_ms) {
     thread_local mt19937 gen(random_device{}());
@@ -23,13 +24,20 @@ void enter_white(int id) {
     EnterCriticalSection(&mtx);
     waiting_whites++;
 
-    while (!((active_type == 0 && turn != 2) || (active_type == 1 && waiting_blacks == 0))) {
+    while (!((active_type == 0 && turn != 2) ||
+             (active_type == 1 && waiting_blacks == 0) ||
+             (turn == 1 && batch > 0))) {
         SleepConditionVariableCS(&cv_white, &mtx, INFINITE);
     }
 
     waiting_whites--;
     active_type = 1;
-    turn = 0;
+    if (turn == 1 && batch > 0) {
+        batch--;
+        if (batch == 0) turn = 0;
+    } else {
+        turn = 0;
+    }
     active_count++;
 
     cout << "[INTRARE] Firul ALB " << id
@@ -47,9 +55,11 @@ void leave_white(int id) {
         active_type = 0;
         if (waiting_blacks > 0) {
             turn = 2;
+            batch = waiting_blacks;
             WakeAllConditionVariable(&cv_black);
         } else if (waiting_whites > 0) {
             turn = 1;
+            batch = waiting_whites;
             WakeAllConditionVariable(&cv_white);
         } else {
             turn = 0;
@@ -62,13 +72,20 @@ void enter_black(int id) {
     EnterCriticalSection(&mtx);
     waiting_blacks++;
 
-    while (!((active_type == 0 && turn != 1) || (active_type == 2 && waiting_whites == 0))) {
+    while (!((active_type == 0 && turn != 1) ||
+             (active_type == 2 && waiting_whites == 0) ||
+             (turn == 2 && batch > 0))) {
         SleepConditionVariableCS(&cv_black, &mtx, INFINITE);
     }
 
     waiting_blacks--;
     active_type = 2;
-    turn = 0;
+    if (turn == 2 && batch > 0) {
+        batch--;
+        if (batch == 0) turn = 0;
+    } else {
+        turn = 0;
+    }
     active_count++;
 
     cout << "[INTRARE] Firul NEGRU " << id
@@ -86,9 +103,11 @@ void leave_black(int id) {
         active_type = 0;
         if (waiting_whites > 0) {
             turn = 1;
+            batch = waiting_whites;
             WakeAllConditionVariable(&cv_white);
         } else if (waiting_blacks > 0) {
             turn = 2;
+            batch = waiting_blacks;
             WakeAllConditionVariable(&cv_black);
         } else {
             turn = 0;
